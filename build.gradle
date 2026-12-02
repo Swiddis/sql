@@ -108,7 +108,7 @@ spotless {
     java {
         target fileTree('.') {
             include '**/*.java'
-            exclude '**/build/**', '**/build-*/**', '**/gen/**'
+            exclude '**/build/**', '**/build-*/**', '**/gen/**', 'config/semgrep/**'
         }
         importOrder()
         licenseHeader("/*\n" +

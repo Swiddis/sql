@@ -1,0 +1,77 @@
+rules:
+  - id: rb-field-lookup-in-loop
+    languages: [java]
+    severity: WARNING
+    message: >-
+      RelBuilder.field(String) is a linear List.indexOf over the row type. Inside a loop or stream
+      over a field-sized collection this is O(fields^2) (#5913, #5956). Build a name->ordinal map
+      once and call field(int), or use fields(List). Suppress with
+      `// nosemgrep: rb-field-lookup-in-loop` and a reason if the collection is small.
+    metadata:
+      category: performance
+      advisory: true
+    patterns:
+      - pattern-either:
+          - pattern: $RB.field($NAME)
+          - pattern: $RB.field($INPUT, $NAME)
+      - metavariable-regex:
+          metavariable: $RB
+          # Receiver matched by name (no type resolution): relBuilder, context.relBuilder,
+          # this.relBuilder. `builder`/`b` are deliberately not matched.
+          regex: '^(.*\.)?relBuilder$'
+      # field(int) heuristics: int literals, int-typed variables, *Index()/*Ordinal() getters.
+      - pattern-not: $RB.field((int $I))
+      # An int loop variable declared in the for-init is not typed by Semgrep; exclude by name.
+      - pattern-not-inside: |
+          for (int $NAME = ...; ...; ...) { ... }
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '^(?!\d+$)(?!.*(Index|Ordinal|Idx)\(\)$)(?!.*(Index|Ordinal|Idx)$)(?!.*\.get\(.*\)$).*'
+      - pattern-either:
+          - pattern-inside: |
+              for (...; ...; ...) { ... }
+          - pattern-inside: |
+              for ($T $V : $COLL) { ... }
+          - pattern-inside: |
+              while (...) { ... }
+          - pattern-inside: |
+              do { ... } while (...);
+          - patterns:
+              - pattern-inside: $C.$M(..., ($...ARGS) -> $BODY, ...)
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: '^(forEach|map|flatMap|filter|anyMatch|allMatch|noneMatch|mapToObj|mapToInt|peek|removeIf|computeIfAbsent|toMap|collect|reduce|replaceAll|zip)$'
+
+  - id: rb-list-lookup-in-loop
+    languages: [java]
+    severity: WARNING
+    message: >-
+      List.contains/indexOf is a linear scan. Inside a loop or stream over a field-sized collection
+      this is O(n^2) (e.g. visitRename, visitJoin, pushDownAggregate). Probe a HashSet/HashMap built
+      once. Suppress with `// nosemgrep: rb-list-lookup-in-loop` and a reason if the list is small.
+    metadata:
+      category: performance
+      advisory: true
+    patterns:
+      - pattern-either:
+          - pattern: (List<$T> $L).contains($ARG)
+          - pattern: (List<$T> $L).indexOf($ARG)
+          - pattern: (ArrayList<$T> $L).contains($ARG)
+          - pattern: (ArrayList<$T> $L).indexOf($ARG)
+      - pattern-not: $L.contains("...")
+      - pattern-not: $L.indexOf("...")
+      - pattern-either:
+          - pattern-inside: |
+              for (...; ...; ...) { ... }
+          - pattern-inside: |
+              for ($TY $V : $COLL) { ... }
+          - pattern-inside: |
+              while (...) { ... }
+          - patterns:
+              - pattern-inside: $C.$M(..., ($...ARGS) -> $BODY, ...)
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: '^(forEach|map|flatMap|filter|anyMatch|allMatch|noneMatch|mapToObj|mapToInt|peek|removeIf|computeIfAbsent|toMap|collect|reduce|replaceAll|zip)$'
+      # Receiver declared inside the loop body is rebuilt per iteration and usually small.
+      - pattern-not-inside: |
+          for (...) { ... List<$T2> $L = ...; ... }
